@@ -1,0 +1,47 @@
+name: Generar audios
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: audio
+  cancel-in-progress: false
+
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preparar release «audio» y bajar su manifiesto
+        run: |
+          gh release view audio >/dev/null 2>&1 || gh release create audio --title "Audios de Civilizaciones" --notes "Audios generados automáticamente. La app los descarga desde aquí."
+          gh release download audio -p manifest.json -O old-manifest.json 2>/dev/null || echo "{}" > old-manifest.json
+
+      - name: Instalar voz (Piper) y ffmpeg
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          pip install -q piper-tts==1.9.0 numpy
+          mkdir -p voices
+          hf=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES
+          for v in davefx sharvard; do
+            curl -fsSL -o voices/es_ES-$v-medium.onnx "$hf/$v/medium/es_ES-$v-medium.onnx"
+            curl -fsSL -o voices/es_ES-$v-medium.onnx.json "$hf/$v/medium/es_ES-$v-medium.onnx.json"
+          done
+
+      - name: Generar episodios nuevos o cambiados
+        run: python tools/civ_tts.py voices/es_ES-davefx-medium.onnx voices/es_ES-sharvard-medium.onnx old-manifest.json
+
+      - name: Publicar en la release «audio»
+        run: gh release upload audio dist/* --clobber

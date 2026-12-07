@@ -1,0 +1,4 @@
+dist/
+voices/
+old-manifest.json
+__pycache__/
